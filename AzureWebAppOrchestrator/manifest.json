@@ -1,0 +1,14 @@
+{
+    "extensions": {
+        "Keyfactor.Orchestrators.Extensions.IOrchestratorJobExtension": {
+            "CertStores.AzureWebApp.Inventory": {
+                "assemblypath": "AzureWebAppOrchestrator.dll",
+                "TypeFullName": "AzureWebAppOrchestrator.AzureWebAppJobs.Inventory"
+            },
+            "CertStores.AzureWebApp.Management": {
+                "assemblypath": "AzureWebAppOrchestrator.dll",
+                "TypeFullName": "AzureWebAppOrchestrator.AzureWebAppJobs.Management"
+            }
+        }
+    }
+}

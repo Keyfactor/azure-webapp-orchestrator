@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+	  <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+	  <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+	  <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+	  <ImplicitUsings>disable</ImplicitUsings>
+	  <NoWarn>$(NoWarn);SYSLIB0057</NoWarn>
+	</PropertyGroup>
+
+	<ItemGroup>
+	  <PackageReference Include="Azure.Core" Version="1.51.1" />
+	  <PackageReference Include="Azure.Identity" Version="1.17.1" />
+	  <PackageReference Include="Azure.ResourceManager" Version="1.13.0" />
+	  <PackageReference Include="Azure.ResourceManager.AppService" Version="1.4.0" />
+	  <PackageReference Include="Keyfactor.Logging" Version="1.2.0"/>
+	  <PackageReference Include="Keyfactor.Orchestrators.Common" Version="3.4.0" />
+	  <PackageReference Include="Keyfactor.Orchestrators.IOrchestratorJobExtensions" Version="1.0.0" />
+	  <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Update="manifest.json">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
+	</ItemGroup>
+
+</Project>

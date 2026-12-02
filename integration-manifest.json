@@ -1,0 +1,76 @@
+{
+  "$schema": "https://keyfactor.github.io/integration-manifest-schema.json",
+  "integration_type": "orchestrator",
+  "name": "Azure Web App Orchestrator",
+  "status": "production",
+  "description": "The Azure Web App Orchestrator extension remotely manages certificates bound to Azure Web App (App Service) custom hostnames.",
+  "support_level": "kf-supported",
+  "release_dir": "AzureWebAppOrchestrator\\bin\\Release",
+  "release_project": "AzureWebAppOrchestrator/AzureWebAppOrchestrator.csproj",
+  "link_github": true,
+  "update_catalog": true,
+  "about": {
+    "orchestrator": {
+      "UOFramework": "10.4",
+      "pam_support": true,
+      "store_types": [
+        {
+          "Name": "Azure Web App",
+          "ShortName": "AzureWebApp",
+          "Capability": "AzureWebApp",
+          "LocalStore": false,
+          "ClientMachineDescription": "The Azure Tenant (directory) ID that owns the Web App.",
+          "StorePathDescription": "The resource ID of the target Web App (or deployment slot) that will be managed by the Azure Web App Orchestrator extension.",
+          "SupportedOperations": {
+            "Add": true,
+            "Remove": true,
+            "Enrollment": false,
+            "Discovery": false,
+            "Inventory": true
+          },
+          "Properties": [
+            {
+              "Name": "ServerUsername",
+              "DisplayName": "Server Username",
+              "Type": "Secret",
+              "Description": "The Application ID of the Service Principal used to authenticate with Azure Resource Manager for managing Web App certificates.",
+              "Required": true
+            },
+            {
+              "Name": "ServerPassword",
+              "DisplayName": "Server Password",
+              "Type": "Secret",
+              "Description": "A Client Secret that the extension will use to authenticate with Azure Resource Manager for managing Web App certificates, OR the password that encrypts the private key in ClientCertificate. If Client Cert Auth is used _and_ the Client Certificate's private key is not encrypted, you **must** select 'No Value' for this field.",
+              "Required": false
+            },
+            {
+              "Name": "ClientCertificate",
+              "DisplayName": "Client Certificate",
+              "Type": "Secret",
+              "Description": "The client certificate used to authenticate with Azure Resource Manager for managing Web App certificates. See the [requirements](#client-certificate-or-client-secret) for more information. If Client Certificate Auth is not used, you **must** select 'No Value' for this field.",
+              "Required": false
+            },
+            {
+              "Name": "AzureCloud",
+              "DisplayName": "Azure Global Cloud Authority Host",
+              "Type": "MultipleChoice",
+              "DefaultValue": "public,china,germany,government",
+              "Description": "Specifies the Azure Cloud instance used by the organization.",
+              "Required": false
+            }
+          ],
+          "PasswordOptions": {
+            "EntrySupported": false,
+            "StoreRequired": false,
+            "Style": "Default"
+          },
+          "PrivateKeyAllowed": "Required",
+          "ServerRequired": true,
+          "PowerShell": false,
+          "BlueprintAllowed": false,
+          "CustomAliasAllowed": "Forbidden"
+        }
+      ]
+    }
+  }
+}
