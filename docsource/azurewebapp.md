@@ -5,6 +5,18 @@ the TLS/SSL certificates bound to its custom hostnames. Each inventoried/managed
 hostname configured on the Web App, identified by its Alias. The Azure Web App Orchestrator extension implements the
 Inventory, Management Add, and Management Remove job types for this store type.
 
+This extension manages **"Bring Your Own Certificate" (BYOC) PFX certificates only** - the certificate type Azure
+Web App lists under Certificates as "Bring your own certificates (.pfx)". Keyfactor Command supplies certificates to
+this extension as PKCS#12 (PFX) with a private key, which are uploaded as `Microsoft.Web/certificates` resources and
+bound to the target hostname. The following certificate types are **out of scope** and are not created, inventoried,
+or managed by this extension:
+
+- **App Service Managed Certificates** (the free, auto-renewed certificates Azure can issue for a custom domain).
+  These are identified in Azure by a populated `CanonicalName` on the certificate resource and are skipped during
+  Inventory so they are never reported or altered by this extension.
+- **Public key only (.cer) certificate uploads.** This extension always requires a private key (PKCS#12/PFX); content
+  that isn't a loadable PFX with a private key is rejected before being sent to Azure.
+
 ## Requirements
 
 No additional Azure configuration is required beyond granting the Service Principal the

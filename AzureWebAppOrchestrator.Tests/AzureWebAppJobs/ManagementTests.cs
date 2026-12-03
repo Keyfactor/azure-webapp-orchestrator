@@ -18,6 +18,8 @@ using Keyfactor.Orchestrators.Common.Enums;
 using Keyfactor.Orchestrators.Extensions;
 using Moq;
 using System;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Xunit;
 
@@ -25,7 +27,20 @@ namespace AzureWebAppOrchestrator.Tests.AzureWebAppJobs;
 
 public class ManagementTests
 {
-    private static ManagementJobConfiguration CreateConfig(CertStoreOperationType operationType, bool overwrite = false, string alias = "www.contoso.com", string privateKeyPassword = "password")
+    private const string TestPfxPassword = "password";
+
+    private static readonly string TestPfxBase64 = CreateTestPfxBase64(TestPfxPassword);
+
+    private static string CreateTestPfxBase64(string password)
+    {
+        using RSA rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=www.contoso.com", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using X509Certificate2 cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+        byte[] pfxBytes = cert.Export(X509ContentType.Pfx, password);
+        return Convert.ToBase64String(pfxBytes);
+    }
+
+    private static ManagementJobConfiguration CreateConfig(CertStoreOperationType operationType, bool overwrite = false, string alias = "www.contoso.com", string privateKeyPassword = TestPfxPassword)
     {
         return new ManagementJobConfiguration
         {
@@ -36,7 +51,7 @@ public class ManagementTests
             {
                 Alias = alias,
                 PrivateKeyPassword = privateKeyPassword,
-                Contents = Convert.ToBase64String(Encoding.UTF8.GetBytes("fake-pfx-bytes"))
+                Contents = TestPfxBase64
             }
         };
     }
@@ -128,5 +143,32 @@ public class ManagementTests
 
         Assert.Equal(OrchestratorJobStatusJobResult.Failure, result.Result);
         Assert.Equal("boom", result.FailureMessage);
+    }
+
+    [Fact]
+    public void ProcessJob_Add_NonPfxContent_ReturnsFailureAndDoesNotCallClient()
+    {
+        var mockClient = new Mock<IAzureWebAppClient>();
+        var management = new Management { Client = mockClient.Object };
+        var config = CreateConfig(CertStoreOperationType.Add);
+        config.JobCertificate.Contents = Convert.ToBase64String(Encoding.UTF8.GetBytes("not-a-pfx"));
+
+        JobResult result = management.ProcessJob(config);
+
+        Assert.Equal(OrchestratorJobStatusJobResult.Failure, result.Result);
+        mockClient.Verify(c => c.AddOrReplaceCertificateAndBinding(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public void ProcessJob_Add_PfxWithWrongPassword_ReturnsFailureAndDoesNotCallClient()
+    {
+        var mockClient = new Mock<IAzureWebAppClient>();
+        var management = new Management { Client = mockClient.Object };
+        var config = CreateConfig(CertStoreOperationType.Add, privateKeyPassword: "wrong-password");
+
+        JobResult result = management.ProcessJob(config);
+
+        Assert.Equal(OrchestratorJobStatusJobResult.Failure, result.Result);
+        mockClient.Verify(c => c.AddOrReplaceCertificateAndBinding(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<string>()), Times.Never);
     }
 }

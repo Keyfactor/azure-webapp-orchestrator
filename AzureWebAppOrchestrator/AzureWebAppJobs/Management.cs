@@ -19,6 +19,8 @@ using Keyfactor.Orchestrators.Extensions;
 using Keyfactor.Orchestrators.Extensions.Interfaces;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace AzureWebAppOrchestrator.AzureWebAppJobs;
 
@@ -119,6 +121,22 @@ public class Management : IManagementJobExtension
         }
 
         byte[] pfxBytes = Convert.FromBase64String(config.JobCertificate.Contents);
+
+        // This extension only supports "bring your own" PKCS#12 (PFX) certificates - verify the
+        // content is actually a loadable PFX with a private key before sending it to Azure, so a
+        // clear, actionable error is raised instead of an opaque Azure-side failure.
+        try
+        {
+            using X509Certificate2 parsed = new X509Certificate2(pfxBytes, config.JobCertificate.PrivateKeyPassword, X509KeyStorageFlags.EphemeralKeySet);
+            if (!parsed.HasPrivateKey)
+            {
+                throw new Exception("Certificate content does not include a private key. This extension only supports bring-your-own PKCS#12 (PFX) certificates with a private key.");
+            }
+        }
+        catch (CryptographicException ex)
+        {
+            throw new Exception("Certificate content could not be parsed as a PKCS#12 (PFX) certificate. This extension only supports bring-your-own PFX certificates.", ex);
+        }
 
         _logger.LogTrace($"Deploying certificate and binding to hostname [{config.JobCertificate.Alias}]");
 

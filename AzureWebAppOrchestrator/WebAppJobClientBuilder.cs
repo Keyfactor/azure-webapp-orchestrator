@@ -114,6 +114,10 @@ public class WebAppJobClientBuilder
 
     public IAzureWebAppClient Build()
     {
+        _logger.LogTrace(_clientCertificate != null
+            ? "Builder - Constructing ClientCertificateCredential for authentication"
+            : "Builder - Constructing ClientSecretCredential for authentication");
+
         TokenCredential credential = _clientCertificate != null
             ? new ClientCertificateCredential(_tenantId, _applicationId, _clientCertificate, new ClientCertificateCredentialOptions { AuthorityHost = _azureAuthorityHost })
             : new ClientSecretCredential(_tenantId, _applicationId, _clientSecret, new ClientSecretCredentialOptions { AuthorityHost = _azureAuthorityHost });

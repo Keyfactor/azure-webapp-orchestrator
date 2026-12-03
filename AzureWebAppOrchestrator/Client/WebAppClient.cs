@@ -66,6 +66,18 @@ public class WebAppClient : IAzureWebAppClient
 
     public OperationResult<IEnumerable<CurrentInventoryItem>> GetHostNameBindingCertificates()
     {
+        try
+        {
+            return GetHostNameBindingCertificatesImpl();
+        }
+        catch (RequestFailedException ex)
+        {
+            throw WrapAzureException(ex, "retrieving Web App hostname bindings/certificates");
+        }
+    }
+
+    private OperationResult<IEnumerable<CurrentInventoryItem>> GetHostNameBindingCertificatesImpl()
+    {
         var result = new OperationResult<IEnumerable<CurrentInventoryItem>> { Result = new List<CurrentInventoryItem>() };
         var items = new List<CurrentInventoryItem>();
 
@@ -76,13 +88,23 @@ public class WebAppClient : IAzureWebAppClient
             ResourceIdentifier.Parse($"/subscriptions/{SiteResourceId.SubscriptionId}/resourceGroups/{SiteResourceId.ResourceGroupName}"));
 
         // Build a thumbprint -> certificate (base64 DER) lookup from the Microsoft.Web/certificates
-        // resources that live in the same resource group as the Web App.
+        // resources that live in the same resource group as the Web App. Only consider
+        // bring-your-own (uploaded PFX) certificates - App Service Managed Certificates are
+        // identified by a populated CanonicalName (the custom domain they were auto-issued for)
+        // and are not managed by this extension, so they are skipped.
         var certsByThumbprint = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (AppCertificateResource cert in resourceGroup.GetAppCertificates())
         {
             try
             {
                 AppCertificateData data = cert.Data;
+
+                if (!string.IsNullOrEmpty(data.CanonicalName))
+                {
+                    _logger.LogTrace($"Skipping certificate resource [{cert.Id}] - appears to be an App Service Managed Certificate (CanonicalName=[{data.CanonicalName}]), not a BYO PFX certificate.");
+                    continue;
+                }
+
                 string certThumbprint = data.ThumbprintString;
                 if (string.IsNullOrEmpty(certThumbprint) || data.CerBlob == null) continue;
                 certsByThumbprint[certThumbprint] = Convert.ToBase64String(data.CerBlob.ToArray());
@@ -123,6 +145,18 @@ public class WebAppClient : IAzureWebAppClient
 
     public void AddOrReplaceCertificateAndBinding(string hostName, byte[] pfxBytes, string pfxPassword)
     {
+        try
+        {
+            AddOrReplaceCertificateAndBindingImpl(hostName, pfxBytes, pfxPassword);
+        }
+        catch (RequestFailedException ex)
+        {
+            throw WrapAzureException(ex, $"uploading/binding certificate for hostname [{hostName}]");
+        }
+    }
+
+    private void AddOrReplaceCertificateAndBindingImpl(string hostName, byte[] pfxBytes, string pfxPassword)
+    {
         if (string.IsNullOrWhiteSpace(hostName)) throw new Exception("A hostname (alias) is required to bind a certificate to a Web App.");
 
         WebSiteResource site = GetSite();
@@ -152,13 +186,20 @@ public class WebAppClient : IAzureWebAppClient
         HostNameSslState existingBinding = siteData.HostNameSslStates?
             .FirstOrDefault(b => string.Equals(b.Name, hostName, StringComparison.OrdinalIgnoreCase));
 
-        string previousThumbprint = existingBinding?.ThumbprintString;
+        if (existingBinding == null)
+        {
+            throw new Exception($"Hostname [{hostName}] is not configured as a custom domain on this Web App. " +
+                "Add it as a custom domain (hostname binding) in Azure before attempting to bind a certificate to it.");
+        }
+
+        string previousThumbprint = existingBinding.ThumbprintString;
 
         var updatedBinding = new HostNameSslState
         {
             Name = hostName,
             ThumbprintString = newThumbprint,
-            SslState = existingBinding?.SslState ?? HostNameBindingSslState.SniEnabled,
+            SslState = existingBinding.SslState ?? HostNameBindingSslState.SniEnabled,
+            HostType = existingBinding.HostType,
             ToUpdate = true
         };
 
@@ -176,6 +217,18 @@ public class WebAppClient : IAzureWebAppClient
     }
 
     public void RemoveCertificateAndBinding(string hostName)
+    {
+        try
+        {
+            RemoveCertificateAndBindingImpl(hostName);
+        }
+        catch (RequestFailedException ex)
+        {
+            throw WrapAzureException(ex, $"removing certificate binding for hostname [{hostName}]");
+        }
+    }
+
+    private void RemoveCertificateAndBindingImpl(string hostName)
     {
         if (string.IsNullOrWhiteSpace(hostName)) throw new Exception("A hostname (alias) is required to remove a certificate binding from a Web App.");
 
@@ -199,6 +252,7 @@ public class WebAppClient : IAzureWebAppClient
         {
             Name = hostName,
             SslState = HostNameBindingSslState.Disabled,
+            HostType = existingBinding.HostType,
             ToUpdate = true
         };
 
@@ -211,6 +265,11 @@ public class WebAppClient : IAzureWebAppClient
         {
             RemoveOrphanedCertificateResource(resourceGroup, site, previousThumbprint);
         }
+    }
+
+    private static Exception WrapAzureException(RequestFailedException ex, string operationDescription)
+    {
+        return new Exception($"Azure error {ex.Status} ({ex.ErrorCode ?? "unknown"}) while {operationDescription}: {ex.Message}", ex);
     }
 
     private void RemoveOrphanedCertificateResource(ResourceGroupResource resourceGroup, WebSiteResource site, string thumbprint)
