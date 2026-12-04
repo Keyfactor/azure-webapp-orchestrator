@@ -296,14 +296,20 @@ After creating the `AzureWebApp` store type and installing the Azure Web App Uni
 can create new Certificate Stores. Below is a summary of each configuration field; a Certificate Store represents a
 single Web App (or deployment slot).
 
-| Field | Description |
-|-------|--------------|
-| Client Machine | The Azure Tenant (directory) ID that owns the Web App. |
-| Store Path | The full Azure Resource Manager resource ID of the target Web App or deployment slot, e.g. `/subscriptions/{subId}/resourceGroups/{rg}/providers/Microsoft.Web/sites/{name}` (or `.../sites/{name}/slots/{slot}` for a deployment slot). |
-| Server Username | The Application (client) ID of the Service Principal used to authenticate to Azure Resource Manager. |
-| Server Password | The Client Secret for the Service Principal, or the password protecting the Client Certificate's private key. |
-| Client Certificate | The Base64-encoded PFX client certificate used for Client Certificate authentication (if used instead of a Client Secret). |
-| Azure Cloud | The Azure Cloud instance hosting the tenant/subscription (`public`, `china`, `germany`, or `government`). |
+| Field | Description | Where to find it in Azure |
+|-------|-------------|---------------------------|
+| Client Machine | The Azure Tenant (directory) ID that owns the Web App. | **Microsoft Entra ID** > **Overview** > **Tenant ID**. Also shown on the Service Principal's App Registration **Overview** page as **Directory (tenant) ID**. |
+| Store Path | The full Azure Resource Manager resource ID of the target Web App or deployment slot, e.g. `/subscriptions/{subId}/resourceGroups/{rg}/providers/Microsoft.Web/sites/{name}` (or `.../sites/{name}/slots/{slot}` for a deployment slot). | Open the Web App (or deployment slot) in the Azure Portal > **Overview** or **Properties** blade > copy the **Resource ID**. |
+| Server Username | The Application (client) ID of the Service Principal used to authenticate to Azure Resource Manager. | **Microsoft Entra ID** > **App registrations** > *your app* > **Overview** > **Application (client) ID**. |
+| Server Password | The Client Secret for the Service Principal, or the password protecting the Client Certificate's private key. | **App registrations** > *your app* > **Certificates & secrets** > **Client secrets** > copy the secret **Value** immediately after creating it (it is not retrievable later). If using Client Certificate authentication with an encrypted private key, this is the PFX's private key password instead. |
+| Client Certificate | The Base64-encoded PFX client certificate used for Client Certificate authentication (if used instead of a Client Secret). | This is generated locally (not retrieved from Azure); only the certificate's _public key_ is uploaded to **App registrations** > *your app* > **Certificates & secrets** > **Certificates**. See [Client Certificate or Client Secret](#client-certificate-or-client-secret). |
+| Azure Cloud | The Azure Cloud instance hosting the tenant/subscription (`public`, `china`, `germany`, or `government`). | Determined by which Azure environment your subscription is deployed in; use `public` unless your organization specifically uses a national/sovereign cloud. |
+
+> [!NOTE]
+> The **Alias** is not a store-level field above—it is set per-certificate when creating an Inventory entry or submitting a
+> Management Add/Remove job. The Alias **must be the exact custom domain hostname** (e.g. `www.contoso.com`) that the
+> certificate should be bound to. That hostname must already be configured as a custom domain on the Web App—found in
+> the Azure Portal under the Web App > **Custom domains**—before a certificate can be bound to it.
 
 ### Using kfutil CLI
 
