@@ -155,6 +155,22 @@ public class LiveAzureWebAppTests
 
         using RSA rsa = RSA.Create(2048);
         var request = new CertificateRequest($"CN={hostName}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+        // Azure (and modern cert validation in general) expects the hostname in the Subject
+        // Alternative Name extension, not just the legacy CN - add it so the generated test
+        // certificate matches what a real CA/Command-issued certificate for this hostname would
+        // contain, and binds/validates as expected against the custom domain.
+        var sanBuilder = new SubjectAlternativeNameBuilder();
+        sanBuilder.AddDnsName(hostName);
+        request.CertificateExtensions.Add(sanBuilder.Build());
+
+        request.CertificateExtensions.Add(
+            new X509BasicConstraintsExtension(certificateAuthority: false, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: false));
+        request.CertificateExtensions.Add(
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: false));
+        request.CertificateExtensions.Add(
+            new X509EnhancedKeyUsageExtension(new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, critical: false)); // Server Authentication
+
         using X509Certificate2 cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
 
         byte[] pfxBytes = cert.Export(X509ContentType.Pfx, password);

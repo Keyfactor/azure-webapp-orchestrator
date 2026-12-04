@@ -25,6 +25,9 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 
 namespace AzureWebAppOrchestrator.Client;
 
@@ -87,12 +90,16 @@ public class WebAppClient : IAzureWebAppClient
         ResourceGroupResource resourceGroup = Arm.GetResourceGroupResource(
             ResourceIdentifier.Parse($"/subscriptions/{SiteResourceId.SubscriptionId}/resourceGroups/{SiteResourceId.ResourceGroupName}"));
 
-        // Build a thumbprint -> certificate (base64 DER) lookup from the Microsoft.Web/certificates
-        // resources that live in the same resource group as the Web App. Only consider
-        // bring-your-own (uploaded PFX) certificates - App Service Managed Certificates are
-        // identified by a populated CanonicalName (the custom domain they were auto-issued for)
-        // and are not managed by this extension, so they are skipped.
-        var certsByThumbprint = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Build the set of thumbprints that correspond to bring-your-own (uploaded PFX)
+        // certificates in the Microsoft.Web/certificates resources that live in the same
+        // resource group as the Web App. Note: Azure never returns the raw certificate bytes
+        // (CerBlob/PfxBlob) on a GET of a certificate resource - those fields are only ever
+        // populated on the request body when the certificate is created. So the actual public
+        // certificate bytes are retrieved separately below by connecting to the hostname's TLS
+        // binding. App Service Managed Certificates are identified by a populated CanonicalName
+        // (the custom domain they were auto-issued for) and are not managed by this extension,
+        // so they are skipped here.
+        var validByoThumbprints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (AppCertificateResource cert in resourceGroup.GetAppCertificates())
         {
             try
@@ -106,8 +113,8 @@ public class WebAppClient : IAzureWebAppClient
                 }
 
                 string certThumbprint = data.ThumbprintString;
-                if (string.IsNullOrEmpty(certThumbprint) || data.CerBlob == null) continue;
-                certsByThumbprint[certThumbprint] = Convert.ToBase64String(data.CerBlob.ToArray());
+                if (string.IsNullOrEmpty(certThumbprint)) continue;
+                validByoThumbprints.Add(certThumbprint);
             }
             catch (Exception ex)
             {
@@ -122,10 +129,22 @@ public class WebAppClient : IAzureWebAppClient
             string bindingThumbprint = binding.ThumbprintString;
             if (string.IsNullOrEmpty(bindingThumbprint)) continue;
 
-            if (!certsByThumbprint.TryGetValue(bindingThumbprint, out string certBase64))
+            if (!validByoThumbprints.Contains(bindingThumbprint))
             {
                 result.Success = false;
-                result.ErrorMessage += $"Could not locate certificate contents for thumbprint [{bindingThumbprint}] bound to hostname [{binding.Name}]. ";
+                result.ErrorMessage += $"Thumbprint [{bindingThumbprint}] bound to hostname [{binding.Name}] does not correspond to a bring-your-own certificate resource. ";
+                continue;
+            }
+
+            string certBase64;
+            try
+            {
+                certBase64 = GetPublicCertificateFromHostNameBinding(binding.Name, bindingThumbprint);
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.ErrorMessage += $"Could not retrieve certificate contents from TLS binding for hostname [{binding.Name}]: {ex.Message}. ";
                 continue;
             }
 
@@ -141,6 +160,33 @@ public class WebAppClient : IAzureWebAppClient
 
         result.Result = items;
         return result;
+    }
+
+    /// <summary>
+    /// Connects to the given hostname over TLS (port 443) and retrieves the public certificate
+    /// currently presented by the server, verifying it matches the expected thumbprint reported
+    /// by the Web App's hostname SSL binding. This is necessary because Azure does not return the
+    /// raw certificate bytes (CerBlob/PfxBlob) when reading back a Microsoft.Web/certificates
+    /// resource.
+    /// </summary>
+    private string GetPublicCertificateFromHostNameBinding(string hostName, string expectedThumbprint)
+    {
+        using var tcpClient = new TcpClient();
+        tcpClient.Connect(hostName, 443);
+
+        using var sslStream = new SslStream(tcpClient.GetStream(), leaveInnerStreamOpen: false,
+            userCertificateValidationCallback: (_, _, _, _) => true);
+        sslStream.AuthenticateAsClient(hostName);
+
+        using X509Certificate2 remoteCert = new X509Certificate2(sslStream.RemoteCertificate);
+
+        if (!string.Equals(remoteCert.Thumbprint, expectedThumbprint, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Certificate presented by [{hostName}] (thumbprint [{remoteCert.Thumbprint}]) does not match the expected thumbprint [{expectedThumbprint}] from the hostname SSL binding.");
+        }
+
+        return Convert.ToBase64String(remoteCert.RawData);
     }
 
     public void AddOrReplaceCertificateAndBinding(string hostName, byte[] pfxBytes, string pfxPassword)
