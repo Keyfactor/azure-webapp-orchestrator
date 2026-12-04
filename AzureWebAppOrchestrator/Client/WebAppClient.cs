@@ -23,6 +23,7 @@ using Keyfactor.Logging;
 using Keyfactor.Orchestrators.Extensions;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Security;
@@ -168,8 +169,34 @@ public class WebAppClient : IAzureWebAppClient
     /// by the Web App's hostname SSL binding. This is necessary because Azure does not return the
     /// raw certificate bytes (CerBlob/PfxBlob) when reading back a Microsoft.Web/certificates
     /// resource.
+    ///
+    /// Immediately after a certificate is bound to a hostname (e.g. during a Management Add/Replace
+    /// job), there can be a short window of eventual consistency between the ARM control-plane
+    /// binding update and the Azure App Service front-end instances actually serving the new
+    /// certificate over TLS. There is no ARM API that reports "front-end propagation complete";
+    /// the only reliable signal is a live TLS probe of the hostname. To avoid surfacing a transient
+    /// mismatch as an inventory failure, the probe is retried with a bounded backoff before giving up.
     /// </summary>
     private string GetPublicCertificateFromHostNameBinding(string hostName, string expectedThumbprint)
+    {
+        var delays = new[] { TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15) };
+
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return TryGetPublicCertificateFromHostNameBinding(hostName, expectedThumbprint);
+            }
+            catch (Exception ex) when (attempt < delays.Length)
+            {
+                _logger.LogWarning(
+                    $"Certificate served by hostname [{hostName}] does not yet match the expected thumbprint [{expectedThumbprint}] (attempt {attempt + 1} of {delays.Length + 1}): {ex.Message} Retrying in {delays[attempt].TotalSeconds}s to allow for Azure front-end propagation.");
+                Thread.Sleep(delays[attempt]);
+            }
+        }
+    }
+
+    private string TryGetPublicCertificateFromHostNameBinding(string hostName, string expectedThumbprint)
     {
         using var tcpClient = new TcpClient();
         tcpClient.Connect(hostName, 443);
@@ -208,8 +235,35 @@ public class WebAppClient : IAzureWebAppClient
         WebSiteResource site = GetSite();
         WebSiteData siteData = site.Get().Value.Data;
 
+        // Validate the hostname/alias is already configured as a custom domain on the Web App
+        // BEFORE uploading anything to Azure. Uploading the certificate first (and only
+        // discovering afterwards that there is nothing to bind it to) leaves an orphaned
+        // Microsoft.Web/certificates resource behind, and any subsequent retry then fails with a
+        // confusing 409 Conflict because Azure will not allow a second certificate resource with
+        // the same thumbprint to be created.
+        HostNameSslState existingBinding = siteData.HostNameSslStates?
+            .FirstOrDefault(b => string.Equals(b.Name, hostName, StringComparison.OrdinalIgnoreCase));
+
+        if (existingBinding == null)
+        {
+            throw new Exception($"Hostname [{hostName}] is not configured as a custom domain on this Web App. " +
+                "Add it as a custom domain (hostname binding) in Azure before attempting to bind a certificate to it. " +
+                "No certificate was uploaded to Azure for this request.");
+        }
+
         ResourceGroupResource resourceGroup = Arm.GetResourceGroupResource(
             ResourceIdentifier.Parse($"/subscriptions/{SiteResourceId.SubscriptionId}/resourceGroups/{SiteResourceId.ResourceGroupName}"));
+
+        // If a previous attempt for this same certificate failed partway through (e.g. the bind
+        // step failed after the certificate resource was created), Azure will have an existing
+        // Microsoft.Web/certificates resource with this exact thumbprint that isn't bound to any
+        // hostname. Clean it up proactively so this attempt doesn't hit a 409 Conflict trying to
+        // upload the same certificate again.
+        string incomingThumbprint = GetPfxThumbprint(pfxBytes, pfxPassword);
+        if (!string.IsNullOrEmpty(incomingThumbprint))
+        {
+            RemoveOrphanedCertificateResource(resourceGroup, site, incomingThumbprint);
+        }
 
         string certificateName = $"{hostName}-{Guid.NewGuid():N}".Substring(0, Math.Min(60, $"{hostName}-{Guid.NewGuid():N}".Length));
 
@@ -229,22 +283,22 @@ public class WebAppClient : IAzureWebAppClient
 
         _logger.LogDebug($"Updating hostname binding [{hostName}] to use thumbprint [{newThumbprint}]");
 
-        HostNameSslState existingBinding = siteData.HostNameSslStates?
-            .FirstOrDefault(b => string.Equals(b.Name, hostName, StringComparison.OrdinalIgnoreCase));
-
-        if (existingBinding == null)
-        {
-            throw new Exception($"Hostname [{hostName}] is not configured as a custom domain on this Web App. " +
-                "Add it as a custom domain (hostname binding) in Azure before attempting to bind a certificate to it.");
-        }
-
         string previousThumbprint = existingBinding.ThumbprintString;
+
+        // Azure returns an explicit Disabled (not null) for hostnames that don't yet have an
+        // SSL binding, so a plain null-coalesce here would silently leave the binding disabled
+        // on first-time binds. Only preserve an existing *enabled* SSL state; otherwise default
+        // to SNI-based SSL, which is the correct behavior for a new BYO certificate bind.
+        HostNameBindingSslState resolvedSslState =
+            existingBinding.SslState is HostNameBindingSslState.SniEnabled or HostNameBindingSslState.IPBasedEnabled
+                ? existingBinding.SslState.Value
+                : HostNameBindingSslState.SniEnabled;
 
         var updatedBinding = new HostNameSslState
         {
             Name = hostName,
             ThumbprintString = newThumbprint,
-            SslState = existingBinding.SslState ?? HostNameBindingSslState.SniEnabled,
+            SslState = resolvedSslState,
             HostType = existingBinding.HostType,
             ToUpdate = true
         };
@@ -315,7 +369,29 @@ public class WebAppClient : IAzureWebAppClient
 
     private static Exception WrapAzureException(RequestFailedException ex, string operationDescription)
     {
+        if (ex.Status == 409 && ex.Message.Contains("Another certificate exists with same thumbprint", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Exception(
+                $"Azure error {ex.Status} ({ex.ErrorCode ?? "unknown"}) while {operationDescription}: a certificate with this exact thumbprint " +
+                "already exists as a Microsoft.Web/certificates resource in the resource group, but is not bound to any hostname on this Web App " +
+                "(it is likely left over from a previous failed attempt, e.g. binding to a hostname/alias that doesn't exist as a custom domain). " +
+                $"Remove the orphaned certificate resource from the resource group and retry. Original error: {ex.Message}", ex);
+        }
+
         return new Exception($"Azure error {ex.Status} ({ex.ErrorCode ?? "unknown"}) while {operationDescription}: {ex.Message}", ex);
+    }
+
+    private static string GetPfxThumbprint(byte[] pfxBytes, string pfxPassword)
+    {
+        try
+        {
+            using var cert = new X509Certificate2(pfxBytes, pfxPassword);
+            return cert.Thumbprint;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private void RemoveOrphanedCertificateResource(ResourceGroupResource resourceGroup, WebSiteResource site, string thumbprint)

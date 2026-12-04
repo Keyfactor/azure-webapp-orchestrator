@@ -13,6 +13,11 @@ The extension implements the Inventory and Management Add/Remove job types via t
 deployment slot), and each certificate managed within that store is represented by the custom hostname it secures
 (the hostname is used as the certificate's Alias).
 
+> [!NOTE]
+> Only Bring-Your-Own-Certificate (BYOC) PFX (PKCS#12) certificates are supported at this time. Azure App Service
+> Managed Certificates (free, auto-renewed certificates issued by Azure for a custom domain) are not created,
+> renewed, or otherwise managed by this extension, and are excluded from Inventory results.
+
 ## Requirements
 
 ### Azure Service Principal (Azure Resource Manager Authentication)
@@ -79,7 +84,8 @@ The Inventory job inspects the hostname bindings ([`hostNameSslStates`](https://
 configured on the target Web App (or slot). Any hostname with an enabled SSL state (SNI or IP-based) is reported
 back to Command as an inventoried certificate, using the hostname as the Alias. The certificate contents reported are
 read from the corresponding `Microsoft.Web/certificates` resource (matched by thumbprint) in the same resource group
-as the Web App.
+as the Web App. Hostnames bound to an App Service Managed Certificate (identified by Azure as auto-issued for a
+specific custom domain) are not BYOC certificates and are skipped during Inventory.
 
 ### Management &ndash; Add
 
@@ -92,7 +98,8 @@ orphaned `Microsoft.Web/certificates` resource is automatically removed.
 > [!IMPORTANT]
 > The certificate submitted for the Management Add job must be in PKCS#12 (PFX) format with a private key, and a
 > **Private Key Password** must be supplied. The **Alias** must be the HTTPS hostname to bind the certificate to
-> (e.g. `www.contoso.com`), and that hostname must already exist as a custom domain on the Web App.
+> (e.g. `www.contoso.com`), and that hostname must already exist as a custom domain on the Web App. Only BYOC PFX
+> certificates are supported; App Service Managed Certificates cannot be uploaded or managed through this extension.
 
 ### Management &ndash; Remove
 
