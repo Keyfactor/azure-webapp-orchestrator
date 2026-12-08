@@ -262,12 +262,14 @@ the Keyfactor Command Portal
    The client certificate used to authenticate with Azure Resource Manager for managing Web App certificates. See the [requirements](#client-certificate-or-client-secret) for more information. If Client Certificate Auth is not used, you **must** select 'No Value' for this field.
 
    ![AzureWebApp Custom Field - ClientCertificate](docsource/images/AzureWebApp-custom-field-ClientCertificate-dialog.svg)
+   ![AzureWebApp Custom Field - ClientCertificate](docsource/images/AzureWebApp-custom-field-ClientCertificate-validation-options-dialog.svg)
 
 
    ###### Azure Global Cloud Authority Host
    Specifies the Azure Cloud instance used by the organization.
 
    ![AzureWebApp Custom Field - AzureCloud](docsource/images/AzureWebApp-custom-field-AzureCloud-dialog.svg)
+   ![AzureWebApp Custom Field - AzureCloud](docsource/images/AzureWebApp-custom-field-AzureCloud-validation-options-dialog.svg)
 
 
    </details>
