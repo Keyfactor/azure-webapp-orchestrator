@@ -20,6 +20,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "docsource", "docsource", "{
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = ".github", ".github", "{5C3D4E5F-6071-4283-ACBD-2E3F4A5B6C7D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "workflows", "workflows", "{F409D9E0-CA18-43D9-B883-C8726162CFD5}"
 	ProjectSection(SolutionItems) = preProject
 		.github\workflows\keyfactor-starter-workflow.yml = .github\workflows\keyfactor-starter-workflow.yml
 	EndProjectSection
@@ -61,6 +63,9 @@ Global
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{F409D9E0-CA18-43D9-B883-C8726162CFD5} = {5C3D4E5F-6071-4283-ACBD-2E3F4A5B6C7D}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {1F2E3D4C-5B6A-4798-8C9D-0E1F2A3B4C5D}
