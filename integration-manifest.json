@@ -1,14 +1,14 @@
 {
   "$schema": "https://keyfactor.github.io/integration-manifest-schema.json",
-  "integration_type": "orchestrator",
   "name": "Azure Web App Orchestrator",
-  "status": "production",
+  "integration_type": "orchestrator",
   "description": "The Azure Web App Orchestrator extension remotely manages certificates bound to Azure Web App (App Service) custom hostnames.",
   "support_level": "kf-supported",
+  "status": "production",
   "release_dir": "AzureWebAppOrchestrator\\bin\\Release",
   "release_project": "AzureWebAppOrchestrator/AzureWebAppOrchestrator.csproj",
-  "link_github": true,
   "update_catalog": true,
+  "link_github": true,
   "about": {
     "orchestrator": {
       "UOFramework": "10.4",
