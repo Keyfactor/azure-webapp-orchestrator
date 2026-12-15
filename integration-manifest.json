@@ -1,7 +1,7 @@
 {
   "$schema": "https://keyfactor.github.io/integration-manifest-schema.json",
-  "integration_type": "orchestrator",
   "name": "Azure Web App Orchestrator",
+  "integration_type": "orchestrator",
   "description": "The Azure Web App Orchestrator extension remotely manages certificates bound to Azure Web App (App Service) custom hostnames.",
   "support_level": "kf-supported",
   "status": "production",
